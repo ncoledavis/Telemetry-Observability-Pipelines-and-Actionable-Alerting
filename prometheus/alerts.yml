@@ -1,0 +1,42 @@
+groups:
+  - name: observable-app-symptoms
+    rules:
+      # User-facing symptom: share of requests failing with 5xx.
+      # The traffic guard (> 0.2 req/s) stops one failed request on an idle service from paging anyone.
+      - alert: HighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status_code=~"5.."}[1m]))
+            /
+            sum(rate(http_requests_total[1m]))
+          ) > 0.05
+          and sum(rate(http_requests_total[1m])) > 0.2
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "5xx error rate above 5% for 30s"
+          description: "{{ $value | humanizePercentage }} of requests are failing with 5xx."
+
+      # User-facing symptom: slow responses (p95 from histogram buckets, not an average).
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket[1m]))
+          ) > 0.5
+          and sum(rate(http_requests_total[1m])) > 0.2
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency above 500ms for 30s"
+          description: "p95 latency is {{ $value | humanizeDuration }}."
+
+      # Scrape failure means we are blind; keep it, it is actionable.
+      - alert: AppDown
+        expr: up{job="observable-app"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "observable-app target is down"
